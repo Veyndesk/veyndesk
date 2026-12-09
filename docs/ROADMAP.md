@@ -39,7 +39,7 @@
 * **File transfer** (drag & drop in viewer, chunked over the data channel).
 * **Windows service** for unattended access: runs as SYSTEM, can capture the login screen / UAC
   secure desktop and send real Ctrl+Alt+Del via `SendSAS`. *Implemented in `crates/service`
-  (service + SYSTEM worker per console session, named-pipe UI, installer hooks); still needs
+  (service + SYSTEM worker per console session, named-pipe UI; opt-in "unattended access" in the installer, off by default); still needs
   testing on real Windows machines.*
 * **End-to-end encryption**: X25519 key agreement (host key pinned in address book) + ChaCha20-Poly1305;
   server can no longer read relayed traffic.
