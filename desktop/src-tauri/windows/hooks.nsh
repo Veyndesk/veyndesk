@@ -22,7 +22,7 @@ Var VeyndeskUnattended
 !define VEYNDESK_QUESTION "Enable unattended access?$\r$\n$\r$\nThis lets people you give the permanent password to see and control the Windows login screen and administrator (UAC) prompts. It installs a Windows service that runs from startup, before anyone signs in, including the built-in LAN server.$\r$\n$\r$\nLeave it off if you only need help while you are at this PC. You can change this by running the installer again."
 
 !macro VEYNDESK_STOP_SERVICE
-  nsExec::Exec 'sc.exe stop Veyndesk'
+  nsExec::ExecToLog 'sc.exe stop Veyndesk'
   Pop $0
   Sleep 2000
   ; the worker dies with the service; make sure nothing keeps the .exe locked
@@ -85,15 +85,15 @@ Var VeyndeskUnattended
   Pop $2
 
   ; (Re)create the service; on upgrade "create" fails and "config" updates the path.
-  nsExec::Exec 'sc.exe create Veyndesk binPath= "\"$INSTDIR\veyndesk-service.exe\" --service" start= auto DisplayName= "Veyndesk"'
+  nsExec::ExecToLog 'sc.exe create Veyndesk binPath= "\"$INSTDIR\veyndesk-service.exe\" --service" start= auto DisplayName= "Veyndesk"'
   Pop $2
-  nsExec::Exec 'sc.exe config Veyndesk binPath= "\"$INSTDIR\veyndesk-service.exe\" --service" start= auto'
+  nsExec::ExecToLog 'sc.exe config Veyndesk binPath= "\"$INSTDIR\veyndesk-service.exe\" --service" start= auto'
   Pop $2
-  nsExec::Exec 'sc.exe description Veyndesk "Veyndesk unattended access: lets remote sessions see and use the login screen and administrator (UAC) prompts."'
+  nsExec::ExecToLog 'sc.exe description Veyndesk "Veyndesk unattended access: lets remote sessions see and use the login screen and administrator (UAC) prompts."'
   Pop $2
-  nsExec::Exec 'sc.exe failure Veyndesk reset= 86400 actions= restart/5000/restart/5000/restart/30000'
+  nsExec::ExecToLog 'sc.exe failure Veyndesk reset= 86400 actions= restart/5000/restart/5000/restart/30000'
   Pop $2
-  nsExec::Exec 'sc.exe start Veyndesk'
+  nsExec::ExecToLog 'sc.exe start Veyndesk'
   Pop $2
 !macroend
 
@@ -104,7 +104,7 @@ Var VeyndeskUnattended
   Pop $2
   ${If} $2 == 0
     !insertmacro VEYNDESK_STOP_SERVICE
-    nsExec::Exec 'sc.exe delete Veyndesk'
+    nsExec::ExecToLog 'sc.exe delete Veyndesk'
     Pop $2
   ${EndIf}
   nsExec::Exec 'netsh advfirewall firewall delete rule name="Veyndesk service"'
