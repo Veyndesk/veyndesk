@@ -13,6 +13,7 @@
 
 mod discovery;
 mod internet;
+mod tray;
 
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
@@ -369,6 +370,28 @@ fn disconnect_all(state: State<'_, AppState>) {
     let _ = state.cmd.send(HostCommand::DisconnectAll);
 }
 
+/// The UI sends the tray menu texts in the user's language.
+#[tauri::command]
+fn tray_labels(app: tauri::AppHandle, labels: tray::Labels) {
+    tray::set_labels(&app, labels);
+}
+
+#[tauri::command]
+fn get_autostart(app: tauri::AppHandle) -> bool {
+    tray::autostart_enabled(&app)
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    tray::set_autostart(&app, on)
+}
+
+/// "123456789" -> "123 456 789", like the UI.
+fn fmt_id(id: &str) -> String {
+    let digits: Vec<char> = id.chars().filter(char::is_ascii_digit).collect();
+    digits.chunks(3).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
+}
+
 /// Opens the remote screen of partner `id` in a new window.
 ///
 /// Must be `async`: creating a window from a synchronous command deadlocks on Windows
@@ -502,8 +525,26 @@ fn main() {
         svc: svc.clone(),
     };
 
+    let start_hidden = std::env::args().any(|a| a == tray::HIDDEN_ARG);
+
     tauri::Builder::default()
+        // First: a second launch (Start menu while already running in the tray, or the
+        // login-time launch) just brings the running app's window up.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![tray::HIDDEN_ARG]),
+        ))
+        .plugin(tauri_plugin_notification::init())
         .manage(state)
+        .manage(tray::Tray::<tauri::Wry>::new())
+        .on_window_event(|window, ev| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                if tray::hide_on_close(window) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_info,
             new_password,
@@ -517,9 +558,18 @@ fn main() {
             p2p_signal,
             enable_internet,
             join_team,
-            open_viewer
+            open_viewer,
+            tray_labels,
+            get_autostart,
+            set_autostart
         ])
         .setup(move |app| {
+            let has_tray = tray::create(app.handle());
+            tray::default_autostart(app.handle());
+            // Started at login: stay in the tray. Without a tray, always show the window.
+            if !(start_hidden && has_tray) {
+                tray::show_main(app.handle());
+            }
             if run_server {
                 start_embedded_server(&server_state);
             }
@@ -636,9 +686,15 @@ fn main() {
                             let ws = viewer_ws(&p2p_cfg.lock().unwrap().server);
                             let _ = p2p_tx.send(Some((new_id.clone(), ws)));
                             *status.lock().unwrap() = "Ready".into();
+                            tray::set_id(&handle, new_id);
                         }
+                        UiEvent::SessionStarted { sid, .. } => tray::session(&handle, *sid, true),
+                        UiEvent::SessionEnded { sid } => tray::session(&handle, *sid, false),
                         UiEvent::Connecting { .. } => *status.lock().unwrap() = "Connecting…".into(),
-                        UiEvent::Disconnected { reason } => *status.lock().unwrap() = format!("Offline: {reason}"),
+                        UiEvent::Disconnected { reason } => {
+                            *status.lock().unwrap() = format!("Offline: {reason}");
+                            tray::offline(&handle);
+                        }
                         UiEvent::ApprovalRequest { .. } => {
                             // Pop the window to the front so the user sees the prompt.
                             if let Some(w) = handle.get_webview_window("main") {
@@ -660,10 +716,12 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while starting Veyndesk")
-        .run(move |_, ev| {
-            if let tauri::RunEvent::Exit = ev {
-                net_exit.stop(); // don't leave cloudflared running
-            }
+        .run(move |_app, ev| match ev {
+            tauri::RunEvent::Exit => net_exit.stop(), // don't leave cloudflared running
+            // macOS: clicking the Dock icon brings the hidden window back.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => tray::show_main(_app),
+            _ => {}
         });
 }
 
