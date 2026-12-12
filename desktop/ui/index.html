@@ -132,6 +132,7 @@
   <div class="row" style="margin-top:10px"><button class="ghost" id="saveServer" data-i18n="settings.save_reconnect">Save &amp; reconnect</button></div>
   <label class="check"><input type="checkbox" id="runServer"> <span data-i18n="settings.run_server">Run a Veyndesk server on this PC (port 21118)</span></label>
   <label class="check"><input type="checkbox" id="askAccept"> <span data-i18n="settings.ask_accept">Ask me to accept incoming connections</span></label>
+  <label class="check"><input type="checkbox" id="autostart"> <span data-i18n="settings.autostart">Start with the computer (in the tray)</span></label>
   <label for="perm" data-i18n="settings.unattended">Unattended access password</label>
   <div class="row"><input id="perm" type="password" data-i18n-ph="settings.ph_perm" placeholder="At least 8 characters" class="grow">
     <button class="ghost" id="setPerm" data-i18n="settings.set">Set</button><button class="ghost" id="clearPerm" data-i18n="settings.remove">Remove</button></div>
@@ -210,6 +211,15 @@ const I18N = {
     "settings.save_reconnect": "Save & reconnect",
     "settings.run_server": "Run a Veyndesk server on this PC (port 21118)",
     "settings.ask_accept": "Ask me to accept incoming connections",
+    "settings.autostart": "Start with the computer (in the tray)",
+    "tray.show": "Open Veyndesk",
+    "tray.id": "ID: {id}",
+    "tray.sessions": "{n} active connection(s)",
+    "tray.disconnect_all": "Disconnect everyone",
+    "tray.autostart": "Start with the computer",
+    "tray.quit": "Quit Veyndesk",
+    "tray.still_running_title": "Veyndesk is still running",
+    "tray.still_running_body": "This computer can still be reached. Use the Veyndesk icon to open it again or to quit.",
     "settings.unattended": "Unattended access password",
     "settings.ph_perm": "At least 8 characters",
     "settings.set": "Set",
@@ -287,6 +297,15 @@ const I18N = {
     "settings.save_reconnect": "Kaydet ve yeniden bağlan",
     "settings.run_server": "Bu bilgisayarda bir Veyndesk sunucusu çalıştır (21118 numaralı port)",
     "settings.ask_accept": "Gelen bağlantıları kabul etmem için bana sor",
+    "settings.autostart": "Bilgisayarla birlikte başlat (sistem tepsisinde)",
+    "tray.show": "Veyndesk'i aç",
+    "tray.id": "Kimlik: {id}",
+    "tray.sessions": "{n} etkin bağlantı",
+    "tray.disconnect_all": "Herkesin bağlantısını kes",
+    "tray.autostart": "Bilgisayarla birlikte başlat",
+    "tray.quit": "Veyndesk'ten çık",
+    "tray.still_running_title": "Veyndesk hâlâ çalışıyor",
+    "tray.still_running_body": "Bu bilgisayara hâlâ erişilebilir. Yeniden açmak veya çıkmak için Veyndesk simgesini kullanın.",
     "settings.unattended": "Başında olmadan erişim şifresi",
     "settings.ph_perm": "En az 8 karakter",
     "settings.set": "Ayarla",
@@ -343,6 +362,10 @@ const i18n = (() => {
     document.querySelectorAll("[data-i18n-title]").forEach(el => el.title = t(el.dataset.i18nTitle));
     document.querySelectorAll("[data-i18n-html]").forEach(el => el.innerHTML = t(el.dataset.i18nHtml));
     const se = $("sessions"); if (se) se.dataset.empty = t("sessions.empty");
+    // The tray menu lives in the Rust side: give it the texts in this language.
+    const tray = {};
+    for (const k of ["show", "id", "sessions", "disconnect_all", "autostart", "quit", "still_running_title", "still_running_body"]) tray[k] = t("tray." + k);
+    window.__TAURI__.core.invoke("tray_labels", { labels: tray }).catch(() => {});
   };
   const setLang = (l) => { if (!I18N[l]) return; lang = l; try { localStorage.setItem("veyndesk.lang", l); } catch {} apply(); };
   const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -420,6 +443,7 @@ async function load() {
   if (document.activeElement !== $("name")) $("name").value = i.name;
   $("runServer").checked = i.run_server;
   $("askAccept").checked = i.ask_to_accept;
+  $("autostart").checked = await invoke("get_autostart");
   $("permState").textContent = i.permanent ? i18n.t("perm.set") : i18n.t("perm.none");
   $("ver").textContent = i18n.t("version", { v: i.version });
   $("myIp").textContent = i.lan_ip;
@@ -545,6 +569,10 @@ $("runServer").onchange = async (e) => {
   load();
 };
 $("askAccept").onchange = (e) => invoke("set_options", { askToAccept: e.target.checked });
+$("autostart").onchange = async (e) => {
+  try { await invoke("set_autostart", { on: e.target.checked }); $("setErr").textContent = ""; }
+  catch (err) { $("setErr").textContent = String(err); e.target.checked = !e.target.checked; }
+};
 $("setPerm").onclick = async () => {
   $("setErr").textContent = "";
   try { await invoke("set_permanent_password", { password: $("perm").value }); $("perm").value = ""; load(); }
